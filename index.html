@@ -1,0 +1,169 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alya Multi-Speaker Studio</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;padding:20px;
+  font-family:Arial,sans-serif;
+  background:#fff4f8;color:#493542
+}
+.container{
+  max-width:650px;margin:auto;
+  background:white;padding:22px;
+  border-radius:20px;
+  box-shadow:0 5px 25px #e9bfd0
+}
+h1{color:#d75b91;font-size:25px}
+.subtitle{color:#947b89;font-size:14px}
+label{display:block;margin:15px 0 7px;font-weight:bold}
+select,textarea{
+  width:100%;padding:12px;
+  border:1px solid #edcada;
+  border-radius:10px;font-size:15px;
+  background:#fffafd;color:#493542
+}
+textarea{min-height:75px;resize:vertical}
+.speaker{
+  padding:15px;background:#fff5f9;
+  border-radius:13px;margin:15px 0
+}
+button{
+  border:0;border-radius:10px;
+  padding:13px 16px;font-weight:bold;
+  cursor:pointer;font-size:14px
+}
+.primary{background:#e77cab;color:white;width:100%;margin-top:15px}
+.secondary{background:#fce4ef;color:#a94272}
+.remove{background:#ffe9e9;color:#b44}
+.turn{border:1px solid #f1dce6;padding:13px;border-radius:12px;margin:12px 0}
+#status{margin-top:15px;font-size:14px;white-space:pre-wrap}
+audio{width:100%;margin-top:15px}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🎀 Alya Multi-Speaker Studio</h1>
+<p class="subtitle">Buat dialog animasi dengan dua suara AI berbeda.</p>
+
+<div class="speaker">
+<h3>🌸 Karakter 1 — Alya</h3>
+<label>Pilih suara Alya</label>
+<select id="voice1">
+<option value="Kore">Kore</option>
+<option value="Aoede">Aoede</option>
+<option value="Leda">Leda</option>
+<option value="Zephyr">Zephyr</option>
+</select>
+</div>
+
+<div class="speaker">
+<h3>💬 Karakter 2 — Teman</h3>
+<label>Pilih suara teman</label>
+<select id="voice2">
+<option value="Puck">Puck</option>
+<option value="Charon">Charon</option>
+<option value="Fenrir">Fenrir</option>
+<option value="Orus">Orus</option>
+</select>
+</div>
+
+<h3>📝 Tulis Dialog</h3>
+<div id="dialogues"></div>
+
+<button class="secondary" onclick="addTurn()">
++ Tambah Dialog
+</button>
+
+<button class="primary" id="generate" onclick="generateAudio()">
+✨ GENERATE AUDIO
+</button>
+
+<div id="status"></div>
+<audio id="player" controls hidden></audio>
+<a id="download" hidden download="alya-dialog.wav">
+<button class="secondary">⬇ Download Audio</button>
+</a>
+</div>
+
+<script>
+function addTurn(speaker="ALYA",text=""){
+ const div=document.createElement("div");
+ div.className="turn";
+ div.innerHTML=`
+ <label>Karakter</label>
+ <select class="speaker-select">
+ <option value="ALYA" ${speaker==="ALYA"?"selected":""}>🌸 Alya</option>
+ <option value="TEMAN" ${speaker==="TEMAN"?"selected":""}>💬 Teman</option>
+ </select>
+ <label>Dialog</label>
+ <textarea class="dialog-text" placeholder="Tulis dialog..."></textarea>
+ <button class="remove" onclick="this.parentElement.remove()">Hapus</button>`;
+ div.querySelector("textarea").value=text;
+ document.getElementById("dialogues").appendChild(div);
+}
+
+addTurn("ALYA","Hai! Kamu lagi ngapain?");
+addTurn("TEMAN","Aku lagi mencoba sesuatu yang baru!");
+addTurn("ALYA","Wah, apa itu? Cerita dong!");
+
+async function generateAudio(){
+ const status=document.getElementById("status");
+ const button=document.getElementById("generate");
+ const player=document.getElementById("player");
+ const download=document.getElementById("download");
+
+ const turns=[...document.querySelectorAll(".turn")].map(row=>({
+ speaker:row.querySelector(".speaker-select").value,
+ text:row.querySelector(".dialog-text").value.trim()
+ }));
+
+ if(turns.length<2||turns.some(t=>!t.text)){
+ status.textContent="Isi minimal dua dialog terlebih dahulu.";
+ return;
+ }
+
+ button.disabled=true;
+ button.textContent="⏳ Membuat audio...";
+ status.textContent="Menghubungi Gemini...";
+
+ try{
+ const response=await fetch("/api/generate",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({
+ turns,
+ alyaVoice:document.getElementById("voice1").value,
+ friendVoice:document.getElementById("voice2").value
+ })
+ });
+
+ const result=await response.json();
+ if(!response.ok)throw new Error(result.error||"Gagal membuat audio.");
+
+ const binary=atob(result.audio);
+ const bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+
+ const blob=new Blob([bytes],{type:result.mimeType||"audio/wav"});
+ const url=URL.createObjectURL(blob);
+
+ player.src=url;
+ player.hidden=false;
+ download.href=url;
+ download.hidden=false;
+ status.textContent="🎉 Audio berhasil dibuat!";
+ }catch(error){
+ status.textContent="❌ "+error.message;
+ }finally{
+ button.disabled=false;
+ button.textContent="✨ GENERATE AUDIO";
+ }
+}
+</script>
+</body>
+</html>
