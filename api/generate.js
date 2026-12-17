@@ -6,11 +6,8 @@ export default async function handler(req, res) {
 
   try {
     const apiKey = process.env.GEMINI_API_KEY;
-
     if (!apiKey) {
-      return res.status(500).json({
-        error: "API Key belum dipasang di Vercel."
-      });
+      return res.status(500).json({ error: "API Key belum dipasang." });
     }
 
     const { turns, alyaVoice, friendVoice } = req.body || {};
@@ -21,9 +18,7 @@ export default async function handler(req, res) {
     ];
 
     if (!Array.isArray(turns) || turns.length < 2 || turns.length > 20) {
-      return res.status(400).json({
-        error: "Dialog harus berisi 2 sampai 20 baris."
-      });
+      return res.status(400).json({ error: "Dialog harus 2–20 baris." });
     }
 
     if (turns.some(t =>
@@ -31,26 +26,23 @@ export default async function handler(req, res) {
       typeof t.text !== "string" ||
       !t.text.trim()
     )) {
-      return res.status(400).json({
-        error: "Format dialog tidak valid."
-      });
+      return res.status(400).json({ error: "Format dialog tidak valid." });
     }
 
-    const voice1 = voices.includes(alyaVoice) ? alyaVoice : "Kore";
-    const voice2 = voices.includes(friendVoice) ? friendVoice : "Puck";
-
-    const parts = turns.map(t => ({
+    const inputContent = turns.map(t => ({
+      type: "text",
       text: t.text.trim(),
-      speechMetadata: {
+      annotations: [{
+        type: "speech_metadata",
         speaker: t.speaker,
         style: t.speaker === "ALYA"
           ? "Cheerful, cute, expressive Indonesian female voice"
-          : "Natural, friendly Indonesian conversational voice"
-      }
+          : "Friendly, natural Indonesian conversational voice"
+      }]
     }));
 
     const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/interactions",
       {
         method: "POST",
         headers: {
@@ -58,25 +50,24 @@ export default async function handler(req, res) {
           "x-goog-api-key": apiKey
         },
         body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts
+          model: "gemini-3.8-flash-tts",
+          input: [{
+            type: "user_input",
+            content: inputContent
           }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              multiSpeakerVoiceConfig: {
-                speakerVoiceConfigs: [
-                  {
-                    speaker: "ALYA",
-                    voiceConfig: { voice: voice1 }
-                  },
-                  {
-                    speaker: "TEMAN",
-                    voiceConfig: { voice: voice2 }
-                  }
-                ]
-              }
+          response_format: { type: "audio" },
+          generation_config: {
+            speech_config: {
+              speakers: [
+                {
+                  speaker: "ALYA",
+                  voice: voices.includes(alyaVoice) ? alyaVoice : "Kore"
+                },
+                {
+                  speaker: "TEMAN",
+                  voice: voices.includes(friendVoice) ? friendVoice : "Puck"
+                }
+              ]
             }
           }
         })
@@ -91,16 +82,18 @@ export default async function handler(req, res) {
       });
     }
 
-    const audioPart = result.candidates?.[0]?.content?.parts
-      ?.find(p => p.inlineData?.data);
+    const audio = (result.steps || [])
+      .filter(step => step.type === "model_output")
+      .flatMap(step => step.content || [])
+      .find(item => item.type === "audio" && item.data);
 
-    if (!audioPart) {
-      throw new Error("Gemini tidak mengembalikan audio.");
+    if (!audio) {
+      throw new Error("Audio tidak ditemukan dalam respons Gemini.");
     }
 
     return res.status(200).json({
-      audio: audioPart.inlineData.data,
-      mimeType: audioPart.inlineData.mimeType || "audio/wav"
+      audio: audio.data,
+      mimeType: "audio/wav"
     });
 
   } catch (error) {
